@@ -24,6 +24,8 @@ services:
       # host 网络模式下容器直接监听主机的这个端口
       PORT: ${PORT:-8787}
       TZ: ${TZ:-Asia/Shanghai}
+      # 无头浏览器签到（可选）：镜像须以 INSTALL_HEADLESS=1 构建，见 docker/README.md
+      HEADLESS_BROWSER: ${HEADLESS_BROWSER:-0}
     volumes:
       # 数据（SQLite + WAL）全在这个目录里，备份拷走就行
       - ./data:/data

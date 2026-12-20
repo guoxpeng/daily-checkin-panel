@@ -122,6 +122,8 @@ export const discuz = {
   name: 'Discuz 论坛通用签到',
   desc: '通用模块：自动探测 dsu_paulsign / k_misign / zqlj_sign 签到插件，填论坛地址 + Cookie 即可。',
   execution: 'browser',
+  // Docker 无头浏览器入口：打开论坛首页找含「签到」的链接真点击
+  headlessJob: (creds) => ({ navigate_url: String((creds && creds.base_url) || '').replace(/\/+$/, '') + '/' }),
   browserScript: `async (params) => {
     const base = (params.base_url || '').replace(/\\/+$/, '');
     if (!base) return { ok: false, message: '未配置论坛地址' };

@@ -14,6 +14,17 @@ WORKDIR /app
 #   会自动用纯 JS 回退（fallback.js），功能不受影响。
 COPY package.json ./
 RUN npm install --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
+
+# 无头浏览器签到（可选组件，默认不装）：构建时 --build-arg INSTALL_HEADLESS=1
+# 才装系统 Chromium + 中文字体 + puppeteer-core（不下载自带浏览器）。
+# 镜像增量约 400~600MB；运行时再设 HEADLESS_BROWSER=1 才启用。
+# 不装时镜像与原来完全一致，puppeteer-core 也不进 CF Worker 构建路径。
+ARG INSTALL_HEADLESS=0
+RUN if [ "$INSTALL_HEADLESS" = "1" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends chromium fonts-noto-cjk \
+      && rm -rf /var/lib/apt/lists/* \
+      && npm install --no-save --ignore-scripts --no-audit --no-fund puppeteer-core; \
+    fi
 COPY src/ ./src/
 COPY public/ ./public/
 COPY docker/ ./docker/

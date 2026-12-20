@@ -42,6 +42,13 @@ const env = {
   RUNTIME: 'docker',
 };
 if (process.env.EXTERNAL_API_KEY) env.EXTERNAL_API_KEY = process.env.EXTERNAL_API_KEY;
+// 无头浏览器签到（可选组件）：HEADLESS_BROWSER=1 才注入执行器，
+// runner 见到 env.HEADLESS_SIGN 才会优先本地无头执行；默认不启用、零影响。
+if (process.env.HEADLESS_BROWSER === '1') {
+  const { headlessSign } = await import('./headless.mjs');
+  env.HEADLESS_SIGN = (job, creds) => headlessSign(job, creds, { dataDir: dirname(DB_PATH) });
+  console.log('🖥️ 无头浏览器签到已启用（HEADLESS_BROWSER=1）');
+}
 
 // waitUntil：Worker 里用来「响应先回、善后慢慢做」。
 // 这里顺手记下来，关机时等它们收尾完再关数据库，避免写一半被掐掉。

@@ -253,6 +253,39 @@ export async function runAccount(env, account) {
     const creds = await decryptJSON(env, db, account.creds);
     const ctx = { env, db, account, meta };
 
+    // ---- 无头浏览器签到（Docker 版可选组件）----
+    // 只能靠真实页面导航签到的站点（preferNavigationSign，如吾爱破解）：
+    // Docker 版启用 HEADLESS_BROWSER 后 env.HEADLESS_SIGN 由 docker/server.mjs
+    // 注入，优先在本机无头 Chromium 里完成，不用开电脑浏览器；
+    // 失败且扩展在线 → 落回下面的扩展导航签到兜底；扩展也离线 → 如实报失败
+    // （含截图路径），定时器稍后重试。CF 版没有这个注入，行为完全不变。
+    if (site.preferNavigationSign && typeof env.HEADLESS_SIGN === 'function'
+        && (typeof site.headlessJob === 'function' || typeof site.browserJob === 'function')) {
+      const job = (typeof site.headlessJob === 'function' ? site.headlessJob(creds) : site.browserJob(creds)) || {};
+      const hr = await env.HEADLESS_SIGN(job, creds).catch((e) => ({ ok: false, message: String((e && e.message) || e) }));
+      if (hr && hr.ok) {
+        const now = Date.now();
+        meta.last_signin_date = dayInTz(new Date(now), site.dayTz || (await scheduleTz(db)));
+        meta.route_note = '路线：本机无头浏览器';
+        await db.prepare('INSERT INTO runs(account_id, site, name, status, message, detail, duration_ms, created_at) VALUES(?,?,?,?,?,?,?,?)')
+          .bind(account.id, account.site, account.name, 'ok', hr.message, hr.detail || '', now - t0, now).run();
+        await db.prepare('UPDATE accounts SET last_status=?, last_msg=?, last_detail=?, last_run_at=?, meta=?, updated_at=? WHERE id=?')
+          .bind('ok', hr.message, hr.detail || '', now, JSON.stringify(meta), now, account.id).run();
+        return { status: 'ok', message: hr.message, duration_ms: now - t0, retryable: false };
+      }
+      const { isRelayAvailable } = await import('./lib/relay.js');
+      if (!(await isRelayAvailable(db))) {
+        const now = Date.now();
+        const msg = `${site.name}：无头浏览器签到未成功 —— ${(hr && hr.message) || '未知原因'}；浏览器扩展也离线，无兜底路线，稍后自动重试`;
+        await db.prepare('INSERT INTO runs(account_id, site, name, status, message, detail, duration_ms, created_at) VALUES(?,?,?,?,?,?,?,?)')
+          .bind(account.id, account.site, account.name, 'fail', msg, '', now - t0, now).run();
+        await db.prepare('UPDATE accounts SET last_status=?, last_msg=?, last_run_at=?, meta=?, updated_at=? WHERE id=?')
+          .bind('fail', msg, now, JSON.stringify(meta), now, account.id).run();
+        return { status: 'fail', message: msg, duration_ms: now - t0, retryable: true };
+      }
+      // 扩展在线：落回下面的扩展导航签到兜底
+    }
+
     // ---- 执行路线解析（路线 = 这些 HTTP 请求从哪个网络出去）----
     // server = Cloudflare 机房直连；relay = 借用户本机网络（浏览器扩展中继）。
     //
@@ -322,7 +355,8 @@ export async function runAccount(env, account) {
     // 只能靠浏览器导航签到的站点（如吾爱破解）：扩展离线时「脚本化 + 中继」本身毫无意义，
     // 直接记「跳过 + 稍后自动重试」，别去云端白打一次注定被 WAF 拦的请求。
     if (typeof site.browserJob === 'function' && site.preferNavigationSign && !(await isRelayAvailable(db))) {
-      skipReason = `${site.name}：该站点只能由浏览器完成签到（脚本化请求会被 WAF 拦死），但浏览器扩展当前离线 —— 打开浏览器后会自动重试`;
+      skipReason = `${site.name}：该站点只能由浏览器完成签到（脚本化请求会被 WAF 拦死），但浏览器扩展当前离线 —— 打开浏览器后会自动重试` +
+        (env.RUNTIME === 'docker' ? '；或启用 Docker 版无头浏览器组件（HEADLESS_BROWSER=1，见 docker/README.md）后不用开电脑' : '；Docker 版可启用无头浏览器组件免开电脑，见 docker/README.md');
     }
 
     if (skipReason) {

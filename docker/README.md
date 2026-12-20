@@ -91,6 +91,20 @@ docker exec -it daily-checkin-panel node docker/telegram-login.mjs
 
 安全提醒：Session 等于你的 Telegram 登录态，面板里是加密存的，但**不要截图发给别人**，也不要提交到 git（本来也不在仓库里）。
 
+## 无头浏览器签到（可选组件，免开电脑）
+
+吾爱破解这类站点脚本化请求会被 WAF 拦死，以前只能靠电脑浏览器扩展导航签到，电脑得开着。启用本组件后，NAS 容器里跑一个无头 Chromium，用账号存的 Cookie 打开页面、点签到入口、按页面文案判定结果；失败截图存数据目录 `screenshots/`。扩展在线时仍作兜底。
+
+启用（两步，默认不启用、镜像不含 Chromium）：
+
+```bash
+# 1. 构建带 Chromium 的镜像（增量约 400~600MB）
+docker build --build-arg INSTALL_HEADLESS=1 -t nameguoguo/daily-checkin-panel:headless .
+# 2. compose 里把 image 换成上面的，并加环境变量 HEADLESS_BROWSER=1，再 up -d
+```
+
+限制：滑块/人机验证过不了——Cookie 有效期内不用验证；失效后仍需用真浏览器手动过一次并更新 Cookie。无头指纹可能被个别 WAF 识破，实测为准。
+
 ## 扩展配合
 
 扩展里的「面板地址」填 `http://你的IP:8787`（或域名）。注意两点：
