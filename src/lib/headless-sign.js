@@ -1,5 +1,5 @@
 // 无头浏览器签到的纯函数层：Cookie 解析、签到元素挑选、页面文案判定。
-// 真正驱动 Chromium 的代码在 docker/headless.mjs（只在 Docker 版、且
+// 真正驱动 Lightpanda 的代码在 docker/headless.mjs（只在 Docker 版、且
 // HEADLESS_BROWSER=1 时加载）；这里不碰任何浏览器 API，CF Worker 也能
 // 安全引用，单测直接覆盖。
 
@@ -65,10 +65,12 @@ export function classifyPage(text) {
   return 'unknown';
 }
 
-// 无头执行结果 → 面板统一的 {ok, message}。screenshotPath 失败时带上，
-// 用户能去数据目录翻截图看卡在哪一步。
+// 无头执行结果 → 面板统一的 {ok, message}。snapshotPath 失败时带上，
+// 用户能去数据目录翻页面快照看卡在哪一步（Lightpanda 无渲染、截不了图，
+// 快照是页面 HTML；screenshotPath 是旧 Chromium 方案的字段，兼容保留）。
 export function headlessResult(state, extra = {}) {
-  const shot = extra.screenshotPath ? `（截图：${extra.screenshotPath}）` : '';
+  const shot = extra.snapshotPath ? `（页面快照：${extra.snapshotPath}）`
+    : extra.screenshotPath ? `（截图：${extra.screenshotPath}）` : '';
   switch (state) {
     case 'signed':
       return { ok: true, message: '今日已签到，无需重复（无头浏览器确认）' };

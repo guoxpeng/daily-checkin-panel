@@ -16,12 +16,28 @@ COPY package.json ./
 RUN npm install --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
 
 # 无头浏览器签到（可选组件，默认不装）：构建时 --build-arg INSTALL_HEADLESS=1
-# 才装系统 Chromium + 中文字体 + puppeteer-core（不下载自带浏览器）。
-# 镜像增量约 400~600MB；运行时再设 HEADLESS_BROWSER=1 才启用。
-# 不装时镜像与原来完全一致，puppeteer-core 也不进 CF Worker 构建路径。
+# 才下载 Lightpanda 官方二进制（lightpanda-io/browser，Zig 写的无头浏览器，
+# 走 CDP 协议）+ puppeteer-core。只做签到用不着整套 Chromium：
+# Lightpanda 二进制约 74~78MB，镜像增量约 80~90MB（Chromium 方案是
+# 400~600MB），运行时内存约 40~60MB。固定版本 + sha256 校验，校验不过
+# 构建直接失败。node:24-slim 是 Debian（glibc），官方 linux 二进制可直接跑。
+# 运行时再设 HEADLESS_BROWSER=1 才启用；不装时镜像与原来完全一致，
+# puppeteer-core 也不进 CF Worker 构建路径。
 ARG INSTALL_HEADLESS=0
+ARG TARGETARCH
+ARG LIGHTPANDA_VERSION=1.0.10
 RUN if [ "$INSTALL_HEADLESS" = "1" ]; then \
-      apt-get update && apt-get install -y --no-install-recommends chromium fonts-noto-cjk \
+      case "$TARGETARCH" in \
+        amd64) LP_ARCH=x86_64; LP_SHA256=72b2d02b9deddbd168e9aef5ee57636fd016585413d26f6d5846d48944343e82 ;; \
+        arm64) LP_ARCH=aarch64; LP_SHA256=3e48324f29e8894e37794f32d6169b8f5a69bbbeda4744389f8511f0ce6c1260 ;; \
+        *) echo "INSTALL_HEADLESS 不支持架构: $TARGETARCH（仅 amd64/arm64）" >&2; exit 1 ;; \
+      esac \
+      && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+      && curl -fsSL -o /usr/local/bin/lightpanda \
+           "https://github.com/lightpanda-io/browser/releases/download/${LIGHTPANDA_VERSION}/lightpanda-${LP_ARCH}-linux" \
+      && echo "${LP_SHA256}  /usr/local/bin/lightpanda" | sha256sum -c - \
+      && chmod +x /usr/local/bin/lightpanda \
+      && apt-get purge -y curl && apt-get autoremove -y \
       && rm -rf /var/lib/apt/lists/* \
       && npm install --no-save --ignore-scripts --no-audit --no-fund puppeteer-core; \
     fi

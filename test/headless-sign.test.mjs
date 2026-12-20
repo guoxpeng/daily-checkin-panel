@@ -1,5 +1,5 @@
 // 无头浏览器签到纯函数单测：node test/headless-sign.test.mjs
-// 集成测试（真 Chromium 打开页面点击）需要带 Chromium 的镜像环境，
+// 集成测试（真 Lightpanda 打开页面点击）需要带 Lightpanda 的镜像环境，
 // 本地/CI 无此环境时跳过——纯函数层覆盖定位与判定逻辑。
 import assert from 'node:assert/strict';
 import { parseCookieString, pickSignTarget, classifyPage, headlessResult } from '../src/lib/headless-sign.js';
@@ -42,11 +42,11 @@ t('classifyPage：判定顺序', () => {
   assert.equal(classifyPage('普通页面'), 'unknown');
 });
 
-t('headlessResult：文案与截图路径', () => {
+t('headlessResult：文案与快照路径', () => {
   assert.equal(headlessResult('signed').ok, true);
-  const r = headlessResult('waf', { screenshotPath: '/data/screenshots/waf.png' });
+  const r = headlessResult('waf', { snapshotPath: '/data/snapshots/waf.html' });
   assert.equal(r.ok, false);
-  assert.match(r.message, /screenshots\/waf\.png/);
+  assert.match(r.message, /页面快照：\/data\/snapshots\/waf\.html/);
 });
 
 console.log(`headless-sign: ${n} 组通过`);

@@ -256,9 +256,9 @@ export async function runAccount(env, account) {
     // ---- 无头浏览器签到（Docker 版可选组件）----
     // 只能靠真实页面导航签到的站点（preferNavigationSign，如吾爱破解）：
     // Docker 版启用 HEADLESS_BROWSER 后 env.HEADLESS_SIGN 由 docker/server.mjs
-    // 注入，优先在本机无头 Chromium 里完成，不用开电脑浏览器；
+    // 注入，优先在本机无头浏览器（Lightpanda）里完成，不用开电脑浏览器；
     // 失败且扩展在线 → 落回下面的扩展导航签到兜底；扩展也离线 → 如实报失败
-    // （含截图路径），定时器稍后重试。CF 版没有这个注入，行为完全不变。
+    // （含页面快照路径），定时器稍后重试。CF 版没有这个注入，行为完全不变。
     if (site.preferNavigationSign && typeof env.HEADLESS_SIGN === 'function'
         && (typeof site.headlessJob === 'function' || typeof site.browserJob === 'function')) {
       const job = (typeof site.headlessJob === 'function' ? site.headlessJob(creds) : site.browserJob(creds)) || {};
