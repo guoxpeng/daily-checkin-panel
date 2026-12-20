@@ -551,6 +551,37 @@ async function reportCookieRotation(panelUrl, apiKey, job, host) {
   }
 }
 
+// Cookie 自动续：拉面板域名清单 → 逐域名读浏览器 Cookie → 回传。
+// 只同步清单内域名；日志不打印 Cookie 明文。
+function cookieJarToString(cookies) {
+  const best = new Map();
+  for (const c of cookies || []) {
+    if (!c || !c.name) continue;
+    const score = String(c.domain || '').length + String(c.path || '').length;
+    const prev = best.get(c.name);
+    if (!prev || score >= prev.score) best.set(c.name, { value: c.value, score });
+  }
+  return [...best].map(([k, v]) => k + '=' + v.value).join('; ');
+}
+
+// 签到执行时顺带同步该域名最新 Cookie（不做周期扫描）：
+// 面板按凭据剩余有效期决定是否真续（剩 48 小时内/已过期才写），force 为登录失效兜底。
+async function syncDomainCookie(panelUrl, apiKey, domain, force = false) {
+  try {
+    if (!panelUrl || !apiKey || !domain || !chrome.cookies || typeof chrome.cookies.getAll !== 'function') return false;
+    const jar = await chrome.cookies.getAll({ domain });
+    const cookie = cookieJarToString(jar);
+    if (!cookie) return false;
+    const resp = await fetch(panelUrl + '/api/external/cookie-sync', {
+      credentials: 'omit', method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Api-Key': apiKey },
+      body: JSON.stringify({ domain, cookie, force: !!force }),
+    });
+    const data = await resp.json().catch(() => null);
+    return !!(resp.ok && data && data.updated);
+  } catch { return false; }
+}
+
 async function injectCookies(domain, cookieStr) {
   const host = String(domain || '').replace(/^\./, '').trim().toLowerCase();
   if (!host || !cookieStr) return 0;
@@ -1045,7 +1076,13 @@ async function runJobsOnce() {
       break;
     }
     console.log(`[签到面板] 执行：${job.site_name}（账号 ${job.account_id}）`);
-    const r = await executeJob(job);
+    let jobHost = '';
+    try { jobHost = new URL(job.navigate_url || 'https://' + job.domain + '/').hostname.toLowerCase(); } catch { jobHost = ''; }
+    if (jobHost) await syncDomainCookie(panelUrl, apiKey, jobHost);
+    let r = await executeJob(job);
+    if (r.status !== 'ok' && jobHost && /登录|失效|未登录|login/i.test(String(r.message || ''))) {
+      if (await syncDomainCookie(panelUrl, apiKey, jobHost, true)) r = await executeJob(job);
+    }
     console.log(`[签到面板] 结果：${r.status} - ${r.message}`);
     await reportResult(panelUrl, apiKey, job.account_id, r.status, r.message, r.durationMs);
     // 会话续命：签到过程里站点可能已经换了新会话（Set-Cookie），把新值回写面板，
@@ -1442,6 +1479,9 @@ async function runRelayRound() {
   // 一口气领一堆，后面的会在 Worker 那边等到 90 秒超时（线上 2026-09-28 的「扩展没有在 90 秒内回传」）。
   // Worker 端也已经只下发 2 个，这里再兜一道，两边都不会把队列堵死。
   const batch = (jobs || []).slice(0, RELAY_MAX_JOBS_PER_ROUND);
+  for (const host of new Set(batch.map((j) => { try { return new URL(j.url).hostname; } catch { return ''; } }).filter(Boolean))) {
+    await syncDomainCookie(panelUrl, apiKey, host);
+  }
   for (const job of batch) {
     try {
       console.log(`[签到面板] 中继请求：${job.method} ${job.url}`);

@@ -9,13 +9,14 @@ import { nodeseek } from './nodeseek.js';
 import { akile } from './akile.js';
 import { v2ex } from './v2ex.js';
 import { misign } from './misign.js';
+import { discuz } from './discuz.js';
 import { kanxue } from './kanxue.js';
 import { wuaipojie } from './wuaipojie.js';
 import { v2board } from './v2board.js';
 import { hutue } from './hutue.js';
 import { telegram } from './telegram.js';
 
-export const SITES = [quark, cloud189, nodeseek, akile, v2ex, misign, kanxue, wuaipojie, v2board, hutue, telegram, httpTask];
+export const SITES = [quark, cloud189, nodeseek, akile, v2ex, misign, discuz, kanxue, wuaipojie, v2board, hutue, telegram, httpTask];
 
 // 内置站点 + 社区导入的站点（声明式配置，见 src/community.js）
 // custom 由调用方从 D1 读出后传进来（保持本文件无副作用，测试也好写）。
@@ -40,6 +41,7 @@ const LOGIN_HINTS = {
   nodeseek: { kind: 'cookie', captcha: 'turnstile', url: 'https://www.nodeseek.com/signIn.html', note: '登录带 Cloudflare 人机验证，需人工完成后用扩展抓 Cookie' },
   akile: { kind: 'token', captcha: 'none', url: 'https://akile.ai/', note: '登录后从 localStorage 复制 akile-token' },
   v2ex: { kind: 'cookie', captcha: 'none', url: 'https://www.v2ex.com/signin', note: '' },
+  discuz: { kind: 'cookie', captcha: 'maybe', url: '', note: '登录页通常是「论坛地址/member.php?mod=logging&action=login」' },
   misign: { kind: 'cookie', captcha: 'maybe', url: '', note: '登录页通常是「论坛地址/member.php?mod=logging&action=login」' },
   kanxue: { kind: 'cookie', captcha: 'maybe', url: 'https://bbs.kanxue.com/', note: '' },
   wuaipojie: { kind: 'cookie', captcha: 'slider', url: 'https://www.52pojie.cn/member.php?mod=logging&action=login', note: '需先过一次网宿滑块安全验证，再登录' },

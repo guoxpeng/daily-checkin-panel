@@ -15,6 +15,7 @@ import { probeSignEndpoints } from './probe.js';
 import { shouldRun, nextLastKey, validHour, validTime, validTz, accountHour, dayInTz, dayStartInTz, pastScheduleTime } from './schedule.js';
 import { runHttpSteps } from './sites/http.js';
 import { verifyExternalRequest } from './lib/ext-auth.js';
+import { normDomain, domainMatches, accountDomain, collectSyncDomains, mergeCookie, syncDue } from './lib/cookie-sync.js';
 import { PANEL_VERSION } from './version.js';
 
 // 外部请求鉴权已迁移到 src/lib/ext-auth.js（API Key + HMAC 签名 + 防重放）。
@@ -396,6 +397,54 @@ async function handleApi(req, env, url) {
     m.cred_rotated_at = Date.now();
     await env.DB.prepare('UPDATE accounts SET meta=? WHERE id=?').bind(JSON.stringify(m), acc.id).run().catch(() => {});
     return json({ ok: true, rotated: incoming.size, account_id: acc.id });
+  }
+
+  // ---- Cookie 自动续：扩展定时回传浏览器最新 Cookie ----
+  // GET 域名清单（只给域名，不给凭据）；POST 回传某域名 Cookie 更新对应账号。
+  const loadSyncAccounts = async () => {
+    const custom = await loadCustomSites(env);
+    const { results } = await env.DB.prepare('SELECT id, site, creds, meta FROM accounts WHERE enabled = 1').all();
+    const rows = [];
+    for (const r of results || []) {
+      const credsObj = await decryptJSON(env, env.DB, r.creds).catch(() => ({}));
+      rows.push({ ...r, enabled: 1, credsObj, domain: accountDomain(getSite(r.site, custom), credsObj) });
+    }
+    return rows;
+  };
+  if (path === '/api/external/cookie-sync/domains' && method === 'GET') {
+    const deny = await extGuard();
+    if (deny) return deny;
+    const rows = await loadSyncAccounts();
+    const sitesById = {};
+    for (const r of rows) sitesById[r.site] = { domain: r.domain };
+    return json({ ok: true, domains: collectSyncDomains(rows, sitesById) });
+  }
+  if (path === '/api/external/cookie-sync' && method === 'POST') {
+    const deny = await extGuard();
+    if (deny) return deny;
+    const { domain, cookie, force } = await readBody(req);
+    const host = normDomain(domain);
+    const newCookie = String(cookie || '').trim();
+    if (!host) return json({ error: '域名不合法' }, 400);
+    if (!newCookie) return json({ error: '没有可同步的 Cookie' }, 400);
+    if (newCookie.length > 32 * 1024) return json({ error: 'Cookie 内容过大（超过 32KB）' }, 413);
+    const rows = await loadSyncAccounts();
+    const matched = rows.filter((r) => r.domain && domainMatches(host, r.domain));
+    if (!matched.length) return json({ error: '该域名不在同步清单内，已拒绝' }, 403);
+    if (matched.length > 1) return json({ error: '该域名对应多个账号，无法确定回写哪一个，已跳过' }, 409);
+    const acc = matched[0];
+    let metaObj = {};
+    try { metaObj = JSON.parse(acc.meta || '{}'); } catch { metaObj = {}; }
+    const due = syncDue(acc.credsObj, metaObj, Date.now(), !!force);
+    if (!due.due) return json({ ok: true, updated: false, reason: 'not-due', expires_at: due.expires_at, account_id: acc.id });
+    const { merged, changed } = mergeCookie(acc.credsObj.cookie, newCookie);
+    if (!changed) return json({ ok: true, updated: false, account_id: acc.id });
+    const enc = await encryptJSON(env, env.DB, { ...acc.credsObj, cookie: merged });
+    await env.DB.prepare('UPDATE accounts SET creds=?, updated_at=? WHERE id=?').bind(enc, Date.now(), acc.id).run();
+    metaObj.cookie_synced_at = Date.now();
+    const m = metaObj;
+    await env.DB.prepare('UPDATE accounts SET meta=? WHERE id=?').bind(JSON.stringify(m), acc.id).run().catch(() => {});
+    return json({ ok: true, updated: true, account_id: acc.id });
   }
 
   // ---- 外部查询账号状态（VM 跑之前检查是否启用） ----
